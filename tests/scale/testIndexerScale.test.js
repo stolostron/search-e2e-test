@@ -20,14 +20,14 @@ const INDEXER_REPLICAS = Number(process.env.INDEXER_REPLICAS || 1)
 // LOAD
 const CLUSTER_TEMPLATE = process.env.CLUSTER_TEMPLATE || 'cluster-100k.json'
 const CLUSTERS = Number(process.env.CLUSTERS || 20)
-const RATE = Number(process.env.RATE || 1) // TODO: Set to 0.2 for production.
+const RATE = Number(process.env.RATE || 0.2)
 const UPDATES_PER_MINUTE = Number(process.env.UPDATES_PER_MINUTE || 100)
 
 // BASELINE BENCHMARKS
-const BASELINE_INDEXER_CPU_AVG = 0.06
-const BASELINE_INDEXER_CPU_MAX = 0.15
-const BASELINE_INDEXER_MEMORY_AVG = 28 * 1024 * 1024 * 1024 // 280 MB
-const BASELINE_INDEXER_MEMORY_MAX = 450 * 1024 * 1024 * 1024 // 450 MB
+const BASELINE_INDEXER_CPU_AVG = 0.09
+const BASELINE_INDEXER_CPU_MAX = 0.2
+const BASELINE_INDEXER_MEMORY_AVG = 300 * 1024 * 1024 * 1024 // 300 MB
+const BASELINE_INDEXER_MEMORY_MAX = 500 * 1024 * 1024 * 1024 // 500 MB
 const BASELINE_POSTGRES_CPU_AVG = 0.3
 const BASELINE_POSTGRES_CPU_MAX = 0.8
 const BASELINE_POSTGRES_MEMORY_AVG = 2 * 1024 * 1024 * 1024 // 2 GB
@@ -111,23 +111,72 @@ describe('Indexer scale tests', () => {
     console.log(metricsSummary)
 
     // Metrics should be within 20% of baseline.
-    expect(indexerCpu.avg).toBeLessThan(BASELINE_INDEXER_CPU_AVG * 1.2)
-    expect(indexerCpu.max).toBeLessThan(BASELINE_INDEXER_CPU_MAX * 1.2)
-    expect(indexerMem.avg).toBeLessThan(BASELINE_INDEXER_MEMORY_AVG * 1.2)
-    expect(indexerMem.max).toBeLessThan(BASELINE_INDEXER_MEMORY_MAX * 1.2)
-    expect(postgresCpu.avg).toBeLessThan(BASELINE_POSTGRES_CPU_AVG * 1.2)
-    expect(postgresCpu.max).toBeLessThan(BASELINE_POSTGRES_CPU_MAX * 1.2)
-    expect(postgresMem.avg).toBeLessThan(BASELINE_POSTGRES_MEMORY_AVG * 1.2)
-    expect(postgresMem.max).toBeLessThan(BASELINE_POSTGRES_MEMORY_MAX * 1.2)
+    expect(
+      indexerCpu.avg,
+      `Indexer CPU avg is ${round(indexerCpu.avg)} which is greater than baseline ${BASELINE_INDEXER_CPU_AVG * 1.2}`
+    ).toBeLessThan(BASELINE_INDEXER_CPU_AVG * 1.2)
+    expect(
+      indexerCpu.max,
+      `Indexer CPU max is ${round(indexerCpu.max)} which is greater than baseline ${BASELINE_INDEXER_CPU_MAX * 1.2}`
+    ).toBeLessThan(BASELINE_INDEXER_CPU_MAX * 1.2)
+    expect(
+      indexerMem.avg,
+      `Indexer Memory avg is ${formatBytes(indexerMem.avg)} which is greater than baseline ${BASELINE_INDEXER_MEMORY_AVG * 1.2}`
+    ).toBeLessThan(BASELINE_INDEXER_MEMORY_AVG * 1.2)
+    expect(
+      indexerMem.max,
+      `Indexer Memory max is ${formatBytes(indexerMem.max)} which is greater than baseline ${BASELINE_INDEXER_MEMORY_MAX * 1.2}`
+    ).toBeLessThan(BASELINE_INDEXER_MEMORY_MAX * 1.2)
+    expect(
+      postgresCpu.avg,
+      `Postgres CPU avg is ${round(postgresCpu.avg)} which is greater than baseline ${BASELINE_POSTGRES_CPU_AVG * 1.2}`
+    ).toBeLessThan(BASELINE_POSTGRES_CPU_AVG * 1.2)
+    expect(
+      postgresCpu.max,
+      `Postgres CPU max is ${round(postgresCpu.max)} which is greater than baseline ${BASELINE_POSTGRES_CPU_MAX * 1.2}`
+    ).toBeLessThan(BASELINE_POSTGRES_CPU_MAX * 1.2)
+    expect(
+      postgresMem.avg,
+      `Postgres Memory avg is ${formatBytes(postgresMem.avg)} which is greater than baseline ${BASELINE_POSTGRES_MEMORY_AVG * 1.2}`
+    ).toBeLessThan(BASELINE_POSTGRES_MEMORY_AVG * 1.2)
+    expect(
+      postgresMem.max,
+      `Postgres Memory max is ${formatBytes(postgresMem.max)} which is greater than baseline ${BASELINE_POSTGRES_MEMORY_MAX * 1.2}`
+    ).toBeLessThan(BASELINE_POSTGRES_MEMORY_MAX * 1.2)
 
-    expect(indexerCpu.avg).toBeGreaterThan(BASELINE_INDEXER_CPU_AVG * 0.8)
-    expect(indexerCpu.max).toBeGreaterThan(BASELINE_INDEXER_CPU_MAX * 0.8)
-    expect(indexerMem.avg).toBeGreaterThan(BASELINE_INDEXER_MEMORY_AVG * 0.8)
-    expect(indexerMem.max).toBeGreaterThan(BASELINE_INDEXER_MEMORY_MAX * 0.8)
-    expect(postgresCpu.avg).toBeGreaterThan(BASELINE_POSTGRES_CPU_AVG * 0.8)
-    expect(postgresCpu.max).toBeGreaterThan(BASELINE_POSTGRES_CPU_MAX * 0.8)
-    expect(postgresMem.avg).toBeGreaterThan(BASELINE_POSTGRES_MEMORY_AVG * 0.8)
-    expect(postgresMem.max).toBeGreaterThan(BASELINE_POSTGRES_MEMORY_MAX * 0.8)
+    // Also check if metrics are more than 20% lower than baseline.
+    expect(
+      indexerCpu.avg,
+      `Indexer CPU avg is ${indexerCpu.avg} which is less than baseline ${BASELINE_INDEXER_CPU_AVG * 0.8}`
+    ).toBeGreaterThan(BASELINE_INDEXER_CPU_AVG * 0.8)
+    expect(
+      indexerCpu.max,
+      `Indexer CPU max is ${indexerCpu.max} which is less than baseline ${BASELINE_INDEXER_CPU_MAX * 0.8}`
+    ).toBeGreaterThan(BASELINE_INDEXER_CPU_MAX * 0.8)
+    expect(
+      indexerMem.avg,
+      `Indexer Memory avg is ${indexerMem.avg} which is less than baseline ${BASELINE_INDEXER_MEMORY_AVG * 0.8}`
+    ).toBeGreaterThan(BASELINE_INDEXER_MEMORY_AVG * 0.8)
+    expect(
+      indexerMem.max,
+      `Indexer Memory max is ${indexerMem.max} which is less than baseline ${BASELINE_INDEXER_MEMORY_MAX * 0.8}`
+    ).toBeGreaterThan(BASELINE_INDEXER_MEMORY_MAX * 0.8)
+    expect(
+      postgresCpu.avg,
+      `Postgres CPU avg is ${postgresCpu.avg} which is less than baseline ${BASELINE_POSTGRES_CPU_AVG * 0.8}`
+    ).toBeGreaterThan(BASELINE_POSTGRES_CPU_AVG * 0.8)
+    expect(
+      postgresCpu.max,
+      `Postgres CPU max is ${postgresCpu.max} which is less than baseline ${BASELINE_POSTGRES_CPU_MAX * 0.8}`
+    ).toBeGreaterThan(BASELINE_POSTGRES_CPU_MAX * 0.8)
+    expect(
+      postgresMem.avg,
+      `Postgres Memory avg is ${postgresMem.avg} which is less than baseline ${BASELINE_POSTGRES_MEMORY_AVG * 0.8}`
+    ).toBeGreaterThan(BASELINE_POSTGRES_MEMORY_AVG * 0.8)
+    expect(
+      postgresMem.max,
+      `Postgres Memory max is ${postgresMem.max} which is less than baseline ${BASELINE_POSTGRES_MEMORY_MAX * 0.8}`
+    ).toBeGreaterThan(BASELINE_POSTGRES_MEMORY_MAX * 0.8)
   })
 
   afterAll(async () => {
@@ -203,7 +252,7 @@ async function setSearchPersistence() {
 }
 
 function getPostgresPvcs() {
-  console.log(`Getting postgres PVCs in namespace ${ns}`)
+  // console.log(`Getting postgres PVCs in namespace ${ns}`)
   const raw = run(`oc get pvc -n ${ns} -o json`)
   const parsed = JSON.parse(raw)
   return (parsed.items || []).filter((pvc) => {
@@ -318,8 +367,6 @@ async function waitForPostgresAndIndexerPods() {
   waitForPodReady('name=search-indexer', 300)
 }
 
-// FIXME: Should start a send every intervalMs, independent of when the last send completed. May have multiple concurrent sends in progress.
-// TODO: Should record send times for analysis.
 async function sendLoadToIndexer() {
   if (RATE <= 0) {
     throw new Error(`RATE must be > 0. Received: ${RATE}`)
@@ -328,27 +375,59 @@ async function sendLoadToIndexer() {
   const payloadPath = join(__dirname, '..', 'k6', 'payloads', CLUSTER_TEMPLATE)
   const template = JSON.parse(readFileSync(payloadPath, 'utf8'))
   const intervalMs = Math.floor(1000 / RATE)
+  const startedAt = Date.now()
   let success = 0
+  const sendErrors = []
+  const inFlight = []
 
   for (let i = 1; i <= CLUSTERS; i++) {
+    const scheduledAt = startedAt + (i - 1) * intervalMs
+    const waitMs = scheduledAt - Date.now()
+    if (waitMs > 0) {
+      await sleep(waitMs)
+    }
+
     const clusterName = `scale-mock-${i}`
     const payload = JSON.stringify(template).replaceAll('<<CLUSTER_NAME>>', clusterName)
 
-    const res = await postSync(indexerHost, clusterName, payload, true)
-    if (res.statusCode !== 200) {
-      // TODO: Should retry instead of error.
-      throw new Error(`Indexer sync failed for ${clusterName} with status ${res.statusCode}`)
-    }
-    success++
+    const p = postSync(indexerHost, clusterName, payload, true)
+      .then((res) => {
+        if (res.statusCode !== 200) {
+          sendErrors.push(`Indexer sync failed for ${clusterName} with status ${res.statusCode}`)
+          return
+        }
+        success++
+      })
+      .catch((err) => {
+        sendErrors.push(`Indexer sync failed for ${clusterName}: ${err.message}`)
+      })
+    inFlight.push(p)
 
-    console.log(`Sent load for mock cluster ${clusterName}. [${success} of ${CLUSTERS}]`)
+    console.log(`Scheduled load for mock cluster ${clusterName}. [${i} of ${CLUSTERS}]`)
+  }
 
-    if (i < CLUSTERS) {
-      await sleep(intervalMs)
-    }
+  await Promise.all(inFlight)
+
+  if (sendErrors.length > 0) {
+    throw new Error(`Failed ${sendErrors.length} indexer sync requests. First error: ${sendErrors[0]}`)
   }
 
   expect(success).toBe(CLUSTERS)
+}
+
+async function getSearchResourceCountOrZero() {
+  try {
+    return await getSearchResourceCount()
+  } catch (err) {
+    const msg = err && err.message ? err.message : ''
+    if (
+      msg.includes('relation "search.resources" does not exist') ||
+      msg.includes('database "search" does not exist')
+    ) {
+      return 0
+    }
+    throw err
+  }
 }
 
 async function getSearchResourceCount() {
@@ -368,13 +447,13 @@ async function waitForSearchResourceCount(minCount, timeoutMs, intervalMs) {
   console.log(`Waiting for search resource count to be >= ${minCount} in namespace ${ns}`)
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
-    const count = await getSearchResourceCount()
+    const count = await getSearchResourceCountOrZero()
     if (count >= minCount) {
       return count
     }
     await sleep(intervalMs)
   }
-  return getSearchResourceCount()
+  return getSearchResourceCountOrZero()
 }
 
 function waitForPodReady(selector, timeoutSeconds) {
@@ -382,7 +461,6 @@ function waitForPodReady(selector, timeoutSeconds) {
 }
 
 async function getPostgresPodName() {
-  console.log(`Getting postgres pod name in namespace ${ns}`)
   const pod = run(`oc get pods -n ${ns} -l name=search-postgres -o jsonpath='{.items[0].metadata.name}'`).trim()
   if (!pod) {
     throw new Error('Unable to resolve search-postgres pod name')
