@@ -1,11 +1,9 @@
 // Copyright Contributors to the Open Cluster Management project
 
 const { execSync } = require('child_process')
-const { readFileSync } = require('fs')
-const { join } = require('path')
-const https = require('https')
 const { resolveAcmNamespace } = require('../common-lib/clusterAccess')
 const { sleep } = require('../common-lib/sleep')
+const { percentile } = require('../common-lib/indexerClient')
 const { getSearchIndexerRoute, deleteIndexerRoute } = require('../common-lib/clusterAccess')
 const {
   configurePostgresPVC,
@@ -13,6 +11,7 @@ const {
   getPostgresPodName,
   resetPostgresDatabase,
 } = require('../common-lib/configureSearchOperator')
+const { sendLoadToIndexer } = require('../common-lib/indexerClient')
 
 ////////////////////////////////////////////////////////////
 //
@@ -34,6 +33,8 @@ const RATE = 0.2 // 0.2 clusters per second. Sends every 5 seconds.
 // BASELINE METRICS
 // Describes the baseline metrics to evaluate the test results.
 // Test uses oc adm top pod to get the metrics.
+const BASELINE_INDEXER_REQUEST_TIME_AVG_MS = 6000
+const BASELINE_INDEXER_REQUEST_TIME_MAX_MS = 10000
 const BASELINE_INDEXER_CPU_AVG = 0.6
 const BASELINE_INDEXER_CPU_MAX = 0.8
 const BASELINE_INDEXER_MEMORY_AVG = 350 * 1024 * 1024 // 250 MB
@@ -52,6 +53,7 @@ const TOP_SAMPLE_INTERVAL_MS = 1000
 
 let indexerHost = ''
 let topSummary = null
+let requestTimeSummary = null
 
 describe(`Indexer load tests [TEMPLATE: ${CLUSTER_TEMPLATE}, CLUSTERS: ${CLUSTERS}, RATE: ${RATE}]`, () => {
   beforeAll(async () => {
@@ -77,12 +79,42 @@ describe(`Indexer load tests [TEMPLATE: ${CLUSTER_TEMPLATE}, CLUSTERS: ${CLUSTER
   })
 
   // Send load to the indexer.
-  it(`should send load to the indexer [TEMPLATE: ${CLUSTER_TEMPLATE}, CLUSTERS: ${CLUSTERS}, RATE: ${RATE}]`, async () => {
+  it(`should send the load to the indexer and capture metrics`, async () => {
     const stopSampler = startTopPodSampler(ns, TOP_SAMPLE_INTERVAL_MS)
-    await sendLoadToIndexer()
+    requestTimeSummary = await sendLoadToIndexer(indexerHost, CLUSTER_TEMPLATE, CLUSTERS, RATE)
     let recordsAfterLoad = await waitForSearchResourceCount(1, 180000, 5000)
     topSummary = await stopSampler()
     expect(recordsAfterLoad).toBeGreaterThan(2000000) // cluster-100k.json * CLUSTERS
+  })
+
+  it('should not exceed baseline indexer request time metrics', async () => {
+    expect(requestTimeSummary).toBeTruthy()
+
+    const reqAvg = requestTimeSummary.avgMs
+    const reqMax = requestTimeSummary.maxMs
+    const reqP95 = requestTimeSummary.p95Ms
+    const reqCount = requestTimeSummary.count
+
+    const avgPct = round((reqAvg / BASELINE_INDEXER_REQUEST_TIME_AVG_MS) * 100).toFixed(2) + '%'
+    const maxPct = round((reqMax / BASELINE_INDEXER_REQUEST_TIME_MAX_MS) * 100).toFixed(2) + '%'
+
+    console.log(`
+    === Indexer Load Test - Request Time Summary ===
+
+    requests: ${reqCount}
+    baseline(avg)= ${BASELINE_INDEXER_REQUEST_TIME_AVG_MS}ms   actual(avg)= ${round(reqAvg)}ms (${avgPct})
+    baseline(max)= ${BASELINE_INDEXER_REQUEST_TIME_MAX_MS}ms   actual(max)= ${round(reqMax)}ms (${maxPct})
+    actual(p95)= ${round(reqP95)}ms`)
+
+    expect(
+      reqAvg,
+      `Indexer request avg ${round(reqAvg)}ms is greater than baseline + 20%: ${round(BASELINE_INDEXER_REQUEST_TIME_AVG_MS * 1.2)}ms`
+    ).toBeLessThan(BASELINE_INDEXER_REQUEST_TIME_AVG_MS * 1.2)
+
+    expect(
+      reqMax,
+      `Indexer request max ${round(reqMax)}ms is greater than baseline + 20%: ${round(BASELINE_INDEXER_REQUEST_TIME_MAX_MS * 1.2)}ms`
+    ).toBeLessThan(BASELINE_INDEXER_REQUEST_TIME_MAX_MS * 1.2)
   })
 
   it('should not exceed baseline cpu and memory usage', async () => {
@@ -189,25 +221,33 @@ describe(`Indexer load tests [TEMPLATE: ${CLUSTER_TEMPLATE}, CLUSTERS: ${CLUSTER
     }
   })
 
-  it('should release indexer CPU after load is stopped', async () => {
-    let samples = 25
+  it.concurrent('should release indexer CPU after load has stopped', async () => {
+    console.log(
+      `Checking if indexer CPU is released after load has stopped. Time hh:mm:ss: ${new Date().toLocaleTimeString()}`
+    )
+    const started = Date.now()
+    const waitTimeoutMs = 60000 // Wait up to 60 seconds.
     let idxCpu = 100
-    while (samples > 0 && idxCpu > 0.1) {
+    while (Date.now() - started < waitTimeoutMs && idxCpu > 0.1) {
       let idxCpuString = run(`oc adm top pod -n ${ns} |grep search-indexer-.* | awk '{print $2}'`)
       idxCpu = parseCpuToCores(idxCpuString)
 
-      samples--
       await sleep(1000) // Wait 1 second.
     }
     expect(idxCpu).toBeLessThanOrEqual(0.1) // 0.1 cores
   })
 
-  it('should release postgres CPU after load is stopped', async () => {
-    let samples = 25
+  // Run concurrent with the indexer CPU check because we need to measure how long it takes.
+  it.concurrent('should release postgres CPU after load has stopped', async () => {
+    console.log(`Checking if postgres CPU is released after load has stopped. Time: ${new Date().toLocaleTimeString()}`)
+    const started = Date.now()
+    const waitTimeoutMs = 60000 // Wait up to 60 seconds.
     let pgCpu = 100
-    while (samples > 0 && pgCpu > 0.1) {
+    while (Date.now() - started < waitTimeoutMs && pgCpu > 0.1) {
       let pgCpuString = run(`oc adm top pod -n ${ns} | grep search-postgres-.* | awk '{print $2}'`)
       pgCpu = parseCpuToCores(pgCpuString)
+
+      await sleep(1000) // Wait 1 second.
     }
     expect(pgCpu).toBeLessThanOrEqual(0.1) // 0.1 cores
   })
@@ -218,56 +258,7 @@ describe(`Indexer load tests [TEMPLATE: ${CLUSTER_TEMPLATE}, CLUSTERS: ${CLUSTER
   })
 })
 
-//// HELPERS ////
-
-async function sendLoadToIndexer() {
-  if (RATE <= 0) {
-    throw new Error(`RATE must be > 0. Received: ${RATE}`)
-  }
-
-  const payloadPath = join(__dirname, '..', 'k6', 'payloads', CLUSTER_TEMPLATE)
-  const template = JSON.parse(readFileSync(payloadPath, 'utf8'))
-  const intervalMs = Math.floor(1000 / RATE)
-  const startedAt = Date.now()
-  let success = 0
-  const sendErrors = []
-  const inFlight = []
-
-  console.log(`Simulating ${CLUSTERS} clusters at ${RATE} clusters per second.`)
-  for (let i = 1; i <= CLUSTERS; i++) {
-    const scheduledAt = startedAt + (i - 1) * intervalMs
-    const waitMs = scheduledAt - Date.now()
-    if (waitMs > 0) {
-      await sleep(waitMs)
-    }
-
-    const clusterName = `scale-mock-${i}`
-    const payload = JSON.stringify(template).replaceAll('<<CLUSTER_NAME>>', clusterName)
-
-    const p = postSync(indexerHost, clusterName, payload, true)
-      .then((res) => {
-        if (res.statusCode !== 200) {
-          sendErrors.push(`Indexer sync failed for ${clusterName} with status ${res.statusCode}`)
-          return
-        }
-        success++
-      })
-      .catch((err) => {
-        sendErrors.push(`Indexer sync failed for ${clusterName}: ${err.message}`)
-      })
-    inFlight.push(p)
-
-    // console.log(`Sending load for mock cluster ${clusterName}. [${i} of ${CLUSTERS}]`)
-  }
-
-  await Promise.all(inFlight)
-
-  if (sendErrors.length > 0) {
-    throw new Error(`Failed ${sendErrors.length} indexer sync requests. First error: ${sendErrors[0]}`)
-  }
-
-  expect(success).toBe(CLUSTERS)
-}
+////////// HELPERS //////////
 
 async function getSearchResourceCountOrZero() {
   try {
@@ -436,45 +427,8 @@ function parseMemoryToBytes(memText) {
   return value * (factor || 1)
 }
 
-function percentile(values, p) {
-  if (!values.length) return 0
-  const sorted = [...values].sort((a, b) => a - b)
-  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))
-  return sorted[index]
-}
-
 function round(n) {
   return Number(n.toFixed(4))
-}
-
-function postSync(host, clusterName, payload, overwriteState) {
-  const target = host.startsWith('http://') || host.startsWith('https://') ? new URL(host) : new URL(`https://${host}`)
-  const path = `/aggregator/clusters/${clusterName}/sync`
-
-  return new Promise((resolve, reject) => {
-    const req = https.request(
-      {
-        hostname: target.hostname,
-        port: target.port || 443,
-        method: 'POST',
-        path,
-        rejectUnauthorized: false,
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Overwrite-State': overwriteState ? 'true' : 'false',
-          'Content-Length': Buffer.byteLength(payload),
-        },
-      },
-      (res) => {
-        res.on('data', () => {})
-        res.on('end', () => resolve({ statusCode: res.statusCode }))
-      }
-    )
-
-    req.on('error', reject)
-    req.write(payload)
-    req.end()
-  })
 }
 
 function run(command) {
