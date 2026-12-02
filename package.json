@@ -13,6 +13,7 @@
     "test:api:fvt": "jest --colors --verbose --config ./jest.config.js",
     "test:api:isolation": "jest --colors --verbose --config ./jest.config.isolated.js",
     "test:api:prow": "jest --verbose && jest --verbose --config ./jest.config.isolated.js",
+    "test:scale": "jest --colors --verbose --config ./jest.config.scale.js",
     "test:clean-reports": "rm -rf ./results",
     "test:debug": "cross-env NODE_ENV=debug ./start-tests.sh"
   },
@@ -37,6 +38,7 @@
     "cross-env": "^7.0.3",
     "husky": "^8.0.3",
     "jest-circus": "^30.5.2",
+    "jest-expect-message": "^1.1.3",
     "jshint": "^2.13.6",
     "prettier": "^3.3.2"
   },

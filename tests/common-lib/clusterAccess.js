@@ -1,6 +1,5 @@
 // Copyright Contributors to the Open Cluster Management project
 
-// const config = require('../../config')
 const { sleep } = require('./sleep')
 const { execSync } = require('child_process')
 const fs = require('fs')
@@ -61,7 +60,7 @@ function getResource(kind, ns, options = {}) {
  * @returns {string} The route to the Search API.
  */
 async function getSearchApiRoute() {
-  const namespace = execSync(`oc get mch -A -o jsonpath='{.items[0].metadata.namespace}'`).toString()
+  const namespace = resolveAcmNamespace()
   let route
   try {
     route = execSync(`oc get route search-api-automation -n ${namespace} -o jsonpath='{.spec.host}'`, {
@@ -76,6 +75,64 @@ async function getSearchApiRoute() {
     route = execSync(`oc get route search-api-automation -n ${namespace} -o jsonpath='{.spec.host}'`)
   }
   return `https://${route}`
+}
+
+async function getSearchIndexerRoute() {
+  const namespace = resolveAcmNamespace()
+  let route
+  try {
+    route = execSync(`oc get route search-indexer-automation -n ${namespace} -o jsonpath='{.spec.host}'`, {
+      stdio: [],
+    }).toString()
+  } catch (e) {
+    execSync(
+      `oc create route passthrough search-indexer-automation --service=search-indexer --insecure-policy=Redirect -n ${namespace}`
+    )
+    await sleep(5000)
+    console.log('Created route search-indexer-automation.')
+    route = execSync(`oc get route search-indexer-automation -n ${namespace} -o jsonpath='{.spec.host}'`)
+  }
+  createIndexerRouteNetworkPolicy(namespace)
+
+  return `https://${route}`
+}
+
+function deleteIndexerRoute() {
+  const namespace = resolveAcmNamespace()
+  execSync(`oc delete route search-indexer-automation -n ${namespace}`)
+  execSync(`oc delete networkpolicy search-indexer-automation-route-access -n ${namespace}`)
+}
+
+function createIndexerRouteNetworkPolicy() {
+  const namespace = resolveAcmNamespace()
+  try {
+    execSync(`oc get networkpolicy search-indexer-automation-route-access -n ${namespace}`, {
+      stdio: [],
+    })
+  } catch (e) {
+    // console.log('Creating network policy search-indexer-automation-route-access.')
+    execSync(`oc apply -f - <<'EOF'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: search-indexer-automation-route-access
+  namespace: ${namespace}
+spec:
+  podSelector:
+    matchLabels:
+      name: search-indexer
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: openshift-ingress
+    ports:
+    - port: 3010
+      protocol: TCP
+EOF`)
+  }
 }
 
 /**
@@ -211,6 +268,8 @@ exports.getKubeConfig = getKubeConfig
 exports.getUserContext = getUserContext
 exports.getResource = getResource
 exports.getSearchApiRoute = getSearchApiRoute
+exports.getSearchIndexerRoute = getSearchIndexerRoute
+exports.deleteIndexerRoute = deleteIndexerRoute
 exports.getKubeadminToken = getKubeadminToken
 exports.getLocalClusterName = getLocalClusterName
 exports.getThanosQuerierRoute = getThanosQuerierRoute
