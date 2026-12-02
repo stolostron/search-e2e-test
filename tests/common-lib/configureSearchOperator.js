@@ -2,15 +2,10 @@
 
 const { execSync } = require('child_process')
 const { resolveAcmNamespace } = require('./clusterAccess')
+const { run } = require('./cliClient')
 const { sleep } = require('./sleep')
 
 const ns = resolveAcmNamespace()
-
-function run(command) {
-  return execSync(command, { stdio: ['pipe', 'pipe', 'pipe'] })
-    .toString()
-    .trim()
-}
 
 async function configurePostgresPVC(storageSize) {
   let postgresPvcs = getPostgresPvcs()

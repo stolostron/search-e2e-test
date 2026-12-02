@@ -19,7 +19,6 @@ async function sendLoadToIndexer(indexerHost, clusterTemplate, clusters, rate) {
   const inFlight = []
   const requestTimesMs = []
 
-  console.log(`Simulating ${clusters} clusters at ${rate} clusters per second.`)
   for (let i = 1; i <= clusters; i++) {
     const scheduledAt = startedAt + (i - 1) * intervalMs
     const waitMs = scheduledAt - Date.now()
@@ -44,7 +43,11 @@ async function sendLoadToIndexer(indexerHost, clusterTemplate, clusters, rate) {
       })
     inFlight.push(p)
 
-    // console.log(`Sending load for mock cluster ${clusterName}. [${i} of ${clusters}]`)
+    let msg =
+      i === clusters
+        ? `✅ Sent ${clusters} mock clusters.      ${' '.repeat(clusters)}\n`
+        : `⏳ Sending ${i} of ${clusters} clusters.${'.'.repeat(i)}`
+    process.stdout.write(msg)
   }
 
   await Promise.all(inFlight)

@@ -4,6 +4,17 @@ const { execSync } = require('child_process')
 const { getLocalClusterName } = require('./clusterAccess')
 
 /**
+ * Execute a command and return the output.
+ * @param {string} command The command to execute.
+ * @returns {string} The output of the command.
+ */
+function run(command) {
+  return execSync(command, { stdio: ['pipe', 'pipe', 'pipe'] })
+    .toString()
+    .trim()
+}
+
+/**
  * Execute a string of commands separated by \n.
  * The benefit of this function is that the string could be pasted into a terminal to recreate the test setup.
  * Lines starting with # are interrpreted as comments and ignored.
@@ -140,3 +151,4 @@ exports.execCliCmdString = execCliCmdString
 exports.expectCli = expectCli
 exports.createOrRecreateIfExists = createOrRecreateIfExists
 exports.getResourcesFromOC = getResourcesFromOC
+exports.run = run
